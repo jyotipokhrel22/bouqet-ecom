@@ -1,0 +1,239 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+/// ---------------- ENUMS ----------------
+
+enum UserRole {
+  CUSTOMER
+  SELLER
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+/// ---------------- MODELS ----------------
+
+model User {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  email     String   @unique
+  username  String   @unique
+  fullname  String?
+  password  String
+  role      UserRole @default(CUSTOMER)
+  image     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  isBanned  Boolean  @default(false)
+
+  // Optional one-to-one relation for Seller profile
+  sellerProfile Seller?
+
+  // Customer relations
+  orders  Order[]
+  reviews Review[]
+  cart    Cart?
+}
+
+// SELLER MODEL
+model Seller {
+  id            String                 @id @default(auto()) @map("_id") @db.ObjectId
+  storeName     String
+  bio           String?
+  verified      Boolean                @default(false)
+  location      LocationType?
+  verification  SellerVerification?
+  contactNumber String?
+  user          User                   @relation(fields: [id], references: [id])
+  documents     VerificationDocument[]
+  products      Product[]              @relation("SellerProducts")
+}
+
+type SellerVerification {
+  status  VerificationStatus?
+  remarks String?
+}
+
+/// ---------------- PRODUCT MODELS ----------------
+
+model Product {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String
+  description String
+  category    String
+  price       Float
+  currency    String   @default("RS")
+  quantity    Int      @default(1)
+  condition   String
+  material    String?
+  era         String?
+  images      String[] @default([])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  sellerId String @db.ObjectId
+  seller   Seller @relation("SellerProducts", fields: [sellerId], references: [id])
+
+  reviews   Review[]
+  orders    OrderItem[]
+  cartItems CartItem[]
+}
+
+/// ---------------- CART MODELS ----------------
+
+model Cart {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @unique @db.ObjectId
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user  User       @relation(fields: [userId], references: [id])
+  items CartItem[]
+}
+
+model CartItem {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  cartId    String   @db.ObjectId
+  productId String   @db.ObjectId
+  quantity  Int      @default(1)
+  addedAt   DateTime @default(now())
+
+  // Relations
+  cart    Cart    @relation(fields: [cartId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+}
+
+/// ---------------- ORDER MODELS ----------------
+
+model Order {
+  id              String      @id @default(auto()) @map("_id") @db.ObjectId
+  customerId      String      @db.ObjectId
+  orderDate       DateTime    @default(now())
+  status          OrderStatus @default(PENDING)
+  totalAmount     Float
+  shippingAddress AddressType
+  payment         Payment?
+
+  // Relations
+  customer User        @relation(fields: [customerId], references: [id])
+  items    OrderItem[]
+}
+
+model OrderItem {
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  productId String @db.ObjectId
+  orderId   String @db.ObjectId
+  quantity  Int    @default(1)
+  price     Float
+
+  // Relations
+  product Product @relation(fields: [productId], references: [id])
+  order   Order   @relation(fields: [orderId], references: [id])
+}
+
+model Payment {
+  id            String        @id @default(auto()) @map("_id") @db.ObjectId
+  orderId       String        @unique @db.ObjectId
+  amount        Float
+  paymentDate   DateTime      @default(now())
+  paymentMethod String        @default("CASH_ON_DELIVERY")
+  status        PaymentStatus @default(PENDING)
+
+  // One-to-one relation to Order
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+/// ---------------- REVIEW MODEL ----------------
+
+model Review {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  productId  String   @db.ObjectId
+  userId     String   @db.ObjectId
+  rating     Int
+  comment    String?
+  reviewDate DateTime @default(now())
+
+  // Relations
+  product Product @relation(fields: [productId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+}
+
+/// ---------------- VERIFICATION DOCUMENTS ----------------
+
+enum VerificationDocumentType {
+  CITIZENSHIP
+  LICENSE
+  BUSINESS_CERT
+}
+
+model VerificationDocument {
+  id String @id @default(auto()) @map("_id") @db.ObjectId
+
+  type      VerificationDocumentType
+  fileUrl   String
+  createdAt DateTime                 @default(now())
+  updatedAt DateTime                 @updatedAt
+  sellerId  String                   @db.ObjectId
+  seller    Seller                   @relation(fields: [sellerId], references: [id])
+}
+
+/// ---------------- SHARED TYPES ----------------
+
+type AddressType {
+  street  String
+  city    String
+  state   String
+  country String
+  zipCode String
+}
+
+type LocationType {
+  country  String
+  state    String
+  city     String
+  geometry Json
+}
+
+/// ---------------- VERIFICATION / AUTH ----------------
+
+enum VerificationCodeType {
+  SIGNIN
+  FORGOT_PASSWORD
+}
+
+model VerificationCode {
+  id         String               @id @default(auto()) @map("_id") @db.ObjectId
+  otp        String
+  identifier String
+  expires    DateTime             @db.Timestamp
+  type       VerificationCodeType
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+
+  @@unique([otp, identifier])
+}
